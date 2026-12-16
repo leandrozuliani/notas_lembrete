@@ -20,9 +20,13 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
   int? _noteId;
   DateTime? _createdAt;
   DateTime? _reminder;
+  DateTime? _originalReminder;
   bool _saving = false;
 
   bool get _isEditing => widget.note != null;
+
+  bool get _hasPastReminder =>
+      _reminder != null && !_reminder!.isAfter(DateTime.now());
 
   @override
   void initState() {
@@ -30,6 +34,7 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
     _noteId = widget.note?.id;
     _createdAt = widget.note?.createdAt;
     _reminder = widget.note?.reminderAt;
+    _originalReminder = widget.note?.reminderAt;
     _titleController = TextEditingController(text: widget.note?.title ?? '');
     _contentController =
         TextEditingController(text: widget.note?.content ?? '');
@@ -112,15 +117,6 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
       return;
     }
 
-    if (_reminder != null && !_reminder!.isAfter(DateTime.now())) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Não é possível agendar um lembrete no passado.'),
-        ),
-      );
-      return;
-    }
-
     setState(() => _saving = true);
 
     try {
@@ -133,18 +129,22 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
         reminderAt: _reminder,
       );
 
+      final hasUpcomingReminder =
+          note.reminderAt != null && note.reminderAt!.isAfter(DateTime.now());
+
       if (_noteId == null) {
         note = await DatabaseHelper.instance.insert(note);
         _noteId = note.id;
         _createdAt = note.createdAt;
       } else {
-        // Cancela o lembrete antigo antes de gravar e, se precisar, reagendar.
-        await NotificationService.instance.cancel(_noteId!);
+        if (hasUpcomingReminder || _reminder != _originalReminder) {
+          await NotificationService.instance.cancel(_noteId!);
+        }
         await DatabaseHelper.instance.update(note);
       }
 
       var notificationFailed = false;
-      if (note.reminderAt != null && note.id != null) {
+      if (hasUpcomingReminder && note.id != null) {
         final scheduled = await NotificationService.instance.schedule(
           id: note.id!,
           title: note.title,
@@ -251,7 +251,9 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
             Text('Lembrete (opcional)', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
-              'Escolha uma data e um horário futuros para ser avisado neste aparelho.',
+              _hasPastReminder
+                  ? 'Este lembrete já expirou.'
+                  : 'Escolha uma data e um horário futuros para ser notificado no seu aparelho.',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
@@ -272,13 +274,17 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
                       Row(
                         children: [
                           Icon(
-                            Icons.notifications_active,
+                            _hasPastReminder
+                                ? Icons.notifications_outlined
+                                : Icons.notifications_active,
                             color: theme.colorScheme.primary,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              formatDateTime(_reminder!),
+                              _hasPastReminder
+                                  ? 'Passou em ${formatDateTime(_reminder!)}'
+                                  : formatDateTime(_reminder!),
                               style: theme.textTheme.titleSmall,
                             ),
                           ),
@@ -288,11 +294,12 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
                       Wrap(
                         spacing: 8,
                         children: [
-                          TextButton.icon(
-                            onPressed: _saving ? null : _pickReminder,
-                            icon: const Icon(Icons.edit_calendar_outlined),
-                            label: const Text('Alterar'),
-                          ),
+                          if (!_hasPastReminder)
+                            TextButton.icon(
+                              onPressed: _saving ? null : _pickReminder,
+                              icon: const Icon(Icons.edit_calendar_outlined),
+                              label: const Text('Alterar'),
+                            ),
                           TextButton.icon(
                             onPressed: _saving
                                 ? null
