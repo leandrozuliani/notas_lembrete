@@ -48,6 +48,7 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
   }
 
   Future<void> _pickReminder() async {
+    await NotificationService.instance.requestPermissions();
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
 
