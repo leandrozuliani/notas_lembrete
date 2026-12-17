@@ -44,3 +44,24 @@ class Note {
 String formatDateTime(DateTime date) {
   return DateFormat('dd/MM/yyyy HH:mm').format(date);
 }
+
+String formatReminder(DateTime date) {
+  const weekdays = ['seg.', 'ter.', 'qua.', 'qui.', 'sex.', 'sáb.', 'dom.'];
+  const months = [
+    'jan.',
+    'fev.',
+    'mar.',
+    'abr.',
+    'mai.',
+    'jun.',
+    'jul.',
+    'ago.',
+    'set.',
+    'out.',
+    'nov.',
+    'dez.',
+  ];
+  final hour = date.hour.toString().padLeft(2, '0');
+  final minute = date.minute.toString().padLeft(2, '0');
+  return '${weekdays[date.weekday - 1]}, ${date.day} de ${months[date.month - 1]}  $hour:$minute';
+}

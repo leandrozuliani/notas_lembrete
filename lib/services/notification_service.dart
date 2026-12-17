@@ -21,15 +21,26 @@ class NotificationService {
         AndroidInitializationSettings('@drawable/ic_notification');
     const settings = InitializationSettings(android: androidSettings);
     await _plugin.initialize(settings);
-    await requestPermissions();
+    await _requestNotificationPermission();
     await restoreUpcoming();
   }
 
-  Future<void> requestPermissions() async {
-    final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    await androidPlugin?.requestNotificationsPermission();
-    await androidPlugin?.requestExactAlarmsPermission();
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
+  Future<void> _requestNotificationPermission() async {
+    await _android?.requestNotificationsPermission();
+  }
+
+  Future<bool> _canScheduleExact() async {
+    final canExact = await _android?.canScheduleExactNotifications();
+    return canExact ?? true;
+  }
+
+  Future<void> ensureExactAlarmPermission() async {
+    if (await _canScheduleExact()) return;
+    await _android?.requestExactAlarmsPermission();
   }
 
   Future<void> _setLocalTimeZone() async {
@@ -66,7 +77,6 @@ class NotificationService {
     if (!when.isAfter(DateTime.now())) return false;
 
     try {
-      await requestPermissions();
       final scheduledDate = tz.TZDateTime.from(when, tz.local);
       const details = NotificationDetails(
         android: AndroidNotificationDetails(
@@ -80,32 +90,52 @@ class NotificationService {
           enableVibration: true,
         ),
       );
+      final exact = await _canScheduleExact();
+      final scheduled = await _zonedSchedule(
+        id: id,
+        title: title,
+        body: _preview(body),
+        when: scheduledDate,
+        details: details,
+        mode: exact
+            ? AndroidScheduleMode.alarmClock
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+      if (scheduled || !exact) return scheduled;
 
-      try {
-        await _plugin.zonedSchedule(
-          id,
-          title,
-          _preview(body),
-          scheduledDate,
-          details,
-          androidScheduleMode: AndroidScheduleMode.alarmClock,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          payload: id.toString(),
-        );
-      } catch (_) {
-        await _plugin.zonedSchedule(
-          id,
-          title,
-          _preview(body),
-          scheduledDate,
-          details,
-          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          payload: id.toString(),
-        );
-      }
+      return _zonedSchedule(
+        id: id,
+        title: title,
+        body: _preview(body),
+        when: scheduledDate,
+        details: details,
+        mode: AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _zonedSchedule({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime when,
+    required NotificationDetails details,
+    required AndroidScheduleMode mode,
+  }) async {
+    try {
+      await _plugin.zonedSchedule(
+        id,
+        title,
+        body,
+        when,
+        details,
+        androidScheduleMode: mode,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: id.toString(),
+      );
       return true;
     } catch (_) {
       return false;
@@ -113,7 +143,9 @@ class NotificationService {
   }
 
   Future<void> cancel(int id) async {
-    await _plugin.cancel(id);
+    try {
+      await _plugin.cancel(id);
+    } catch (_) {}
   }
 
   String _preview(String body) {

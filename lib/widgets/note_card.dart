@@ -73,7 +73,11 @@ class NoteCard extends StatelessWidget {
                         : Icons.notifications_outlined,
                     size: 18,
                   ),
-                  label: Text(formatDateTime(reminder)),
+                  label: Text(
+                    reminderInFuture
+                        ? formatReminder(reminder)
+                        : 'Passou · ${formatReminder(reminder)}',
+                  ),
                   visualDensity: VisualDensity.compact,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   backgroundColor: reminderInFuture

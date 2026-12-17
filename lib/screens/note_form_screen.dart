@@ -21,16 +21,40 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
   DateTime? _createdAt;
   DateTime? _reminder;
   DateTime? _originalReminder;
+  late final DateTime _openedAt;
   bool _saving = false;
+  String? _reminderError;
 
   bool get _isEditing => widget.note != null;
 
   bool get _hasPastReminder =>
       _reminder != null && !_reminder!.isAfter(DateTime.now());
 
+  bool get _keepingPastReminder {
+    final original = _originalReminder;
+    final current = _reminder;
+    if (original == null || current == null) return false;
+    if (original.isAfter(_openedAt)) return false;
+    return _sameMinute(current, original);
+  }
+
+  bool _sameMinute(DateTime a, DateTime b) {
+    return a.year == b.year &&
+        a.month == b.month &&
+        a.day == b.day &&
+        a.hour == b.hour &&
+        a.minute == b.minute;
+  }
+
+  bool _sameReminder(DateTime? a, DateTime? b) {
+    if (a == null || b == null) return a == null && b == null;
+    return _sameMinute(a, b);
+  }
+
   @override
   void initState() {
     super.initState();
+    _openedAt = DateTime.now();
     _noteId = widget.note?.id;
     _createdAt = widget.note?.createdAt;
     _reminder = widget.note?.reminderAt;
@@ -48,11 +72,15 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
   }
 
   Future<void> _pickReminder() async {
-    await NotificationService.instance.requestPermissions();
+    await NotificationService.instance.ensureExactAlarmPermission();
+    if (!mounted) return;
+
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    final suggested = now.add(const Duration(minutes: 5));
+    final base = _reminder != null && _reminder!.isAfter(now) ? _reminder! : suggested;
 
-    var initialDate = _reminder ?? now;
+    var initialDate = DateTime(base.year, base.month, base.day);
     if (initialDate.isBefore(today)) {
       initialDate = today;
     }
@@ -69,7 +97,7 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
     );
     if (date == null || !mounted) return;
 
-    final initialTime = TimeOfDay.fromDateTime(_reminder ?? now);
+    final initialTime = TimeOfDay.fromDateTime(base);
     final time = await showTimePicker(
       context: context,
       initialTime: initialTime,
@@ -102,7 +130,10 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
       return;
     }
 
-    setState(() => _reminder = selected);
+    setState(() {
+      _reminder = selected;
+      _reminderError = null;
+    });
   }
 
   Future<void> _save() async {
@@ -118,7 +149,17 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
       return;
     }
 
-    setState(() => _saving = true);
+    final reminderIsPast =
+        _reminder != null && !_reminder!.isAfter(DateTime.now());
+    if (reminderIsPast && !_keepingPastReminder) {
+      setState(() => _reminderError = 'Esse horário já passou.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _reminderError = null;
+    });
 
     try {
       final createdAt = _createdAt ?? DateTime.now();
@@ -132,16 +173,17 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
 
       final hasUpcomingReminder =
           note.reminderAt != null && note.reminderAt!.isAfter(DateTime.now());
+      final reminderChanged = !_sameReminder(_reminder, _originalReminder);
 
       if (_noteId == null) {
         note = await DatabaseHelper.instance.insert(note);
         _noteId = note.id;
         _createdAt = note.createdAt;
       } else {
-        if (hasUpcomingReminder || _reminder != _originalReminder) {
+        await DatabaseHelper.instance.update(note);
+        if (hasUpcomingReminder || reminderChanged) {
           await NotificationService.instance.cancel(_noteId!);
         }
-        await DatabaseHelper.instance.update(note);
       }
 
       var notificationFailed = false;
@@ -249,73 +291,85 @@ class _NoteFormScreenState extends State<NoteFormScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            Text('Lembrete (opcional)', style: theme.textTheme.titleMedium),
+            Text('Horário do lembrete', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
               _hasPastReminder
-                  ? 'Este lembrete já expirou.'
-                  : 'Escolha uma data e um horário futuros para ser notificado no seu aparelho.',
+                  ? 'Esse horário já passou. Dá para editar a nota ou escolher outro.'
+                  : 'Opcional. Escolha uma data e um horário futuros.',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
             if (_reminder == null)
               OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(51),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: _saving ? null : _pickReminder,
                 icon: const Icon(Icons.notifications_outlined),
-                label: const Text('Definir lembrete'),
+                label: const Text('Definir horário'),
               )
             else
               Card(
                 margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.fromLTRB(4, 0, 0, 8),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            _hasPastReminder
-                                ? Icons.notifications_outlined
-                                : Icons.notifications_active,
-                            color: theme.colorScheme.primary,
-                          ),
-                          const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              _hasPastReminder
-                                  ? 'Passou em ${formatDateTime(_reminder!)}'
-                                  : formatDateTime(_reminder!),
-                              style: theme.textTheme.titleSmall,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    formatReminder(_reminder!),
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _saving ? null : _pickReminder,
+                                  child: const Text('Alterar'),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          if (!_hasPastReminder)
-                            TextButton.icon(
-                              onPressed: _saving ? null : _pickReminder,
-                              icon: const Icon(Icons.edit_calendar_outlined),
-                              label: const Text('Alterar'),
-                            ),
-                          TextButton.icon(
+                          IconButton(
+                            tooltip: 'Remover horário',
                             onPressed: _saving
                                 ? null
-                                : () => setState(() => _reminder = null),
-                            icon: const Icon(Icons.notifications_off_outlined),
-                            label: const Text('Remover lembrete'),
+                                : () => setState(() {
+                                      _reminder = null;
+                                      _reminderError = null;
+                                    }),
+                            icon: const Icon(Icons.close),
                           ),
                         ],
                       ),
+                      if (_reminderError != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                          child: Text(
+                            _reminderError!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
               ),
             const SizedBox(height: 28),
             FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(51),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: _saving ? null : _save,
               icon: _saving
                   ? const SizedBox(
