@@ -35,38 +35,95 @@ Permissões declaradas no `AndroidManifest.xml` que foram adicionadas:
 
 Na primeira abertura (e de novo ao definir um lembrete) o app pede notificação. Sem aceitar, o lembrete poderá ser gravado na nota mas a notificação não chega.
 
-## Como rodar
+## Instalar do zero no Mac
+
+### Java 26
+
+O projeto compila com o JDK 26. Baixe em [https://jdk.java.net/26/](https://jdk.java.net/26/), o pacote macOS/AArch64 se o Mac for Apple Silicon, ou x64 se for Intel. Abra o `.tar.gz` e coloque a pasta do JDK onde preferir, por exemplo `~/development/jdk-26`.
+
+No Terminal:
+
+Caso o Java não esteja instalado, utilize:
+```
+export JAVA_HOME="$HOME/development/jdk-26/Contents/Home"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+```
+
+### Flutter
+
+O projeto atual foi desenvolvido no Flutter 3.50.3 localizado em [https://docs.flutter.dev/release/archive](https://docs.flutter.dev/release/archive) e extraia em `~/development/flutter`.
 
 ```
-# 1. Clona do repositorio
+mkdir -p ~/development
+cd ~/development
+# extraia o zip baixado para ficar ~/development/flutter
+export PATH="$HOME/development/flutter/bin:$PATH"
+```
+Para testar utilize `flutter --version`.
+
+Para o Android, instale o Android Studio em [https://developer.android.com/studio](https://developer.android.com/studio),
+
+```
+flutter doctor
+```
+
+Aceite as licenças se o doctor pedir:
+
+```
+flutter doctor --android-licenses
+```
+Caso a versão do Java local seja diferente da versão do projeto, utilize: `flutter config --jdk-dir="$JAVA_HOME"`
+
+### Projeto
+
+```
 git clone https://github.com/leandrozuliani/notas_lembrete.git
 cd notas_lembrete
-
-# 2. O flutter pub get vai baixar as dependências definidas no pubspec.yaml
 flutter pub get
+```
 
-# 3. Verifica se há emulador ou aparelho externo conectado
+## Rodar no emulador
+
+Com o Android Studio instalado, crie um aparelho virtual no Device Manager. Depois:
+
+```
+flutter emulators
+flutter emulators --launch <id_do_emulador>
 flutter devices
-
-# 4. Roda o aplicativo em modo debug, localmente.
 flutter run
+```
 
-# 5. Para gerar o APK para instalacao direta no Android (usando adb)
+## Rodar no celular físico
+
+Com o modo desenvolvedor já ativo no Android, abra as opções do desenvolvedor e ligue a Depuração USB. Conecte o cabo USB, aceite a pergunta de depuração no aparelho e confira se ele aparece:
+
+```
+flutter devices
+flutter run -d <id_do_aparelho>
+```
+
+O `<id_do_aparelho>` é o código que o `flutter devices` mostra ao lado do nome do celular.
+
+## Gerar o APK
+
+```
 flutter build apk --release
-```
-
-Instalar o APK gerado:
-
-```
 adb install -r build/app/outputs/flutter-apk/app-release.apk
 ```
 
-## Testes Unitários
+## Testes
 
-O projeto já contempla uma cobertura básica de testes unitário com a lib nativa flutter_tests, basta rodar:
+Testes unitários:
 
 ```
 flutter test
+```
+
+Testes de integração no aparelho ou no emulador conectado:
+
+```
+flutter test integration_test -d <id_do_aparelho>
 ```
 
 

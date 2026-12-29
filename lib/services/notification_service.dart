@@ -103,7 +103,7 @@ class NotificationService {
       );
       if (scheduled || !exact) return scheduled;
 
-      return _zonedSchedule(
+      return await _zonedSchedule(
         id: id,
         title: title,
         body: _preview(body),
